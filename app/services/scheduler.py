@@ -20,17 +20,21 @@ def _send_to_all(db, subscriptions, title, body) -> bool:
 
     Subscriptions the push service reports as gone (404/410) are deleted
     from the session (not committed here — the caller commits alongside
-    its own state change).
+    its own state change). Every other result is recorded on the
+    subscription, for the preferences page.
 
     Returns True if at least one delivery succeeded.
     """
     sent = False
     for sub in subscriptions:
         result = send_push(sub, title, body)
+        if result == "gone":
+            db.delete(sub)
+            continue
         if result == "ok":
             sent = True
-        elif result == "gone":
-            db.delete(sub)
+        sub.last_push_at = datetime.now()
+        sub.last_push_result = result
     return sent
 
 

@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -26,11 +28,16 @@ def get_public_key():
 @router.post("/subscribe", status_code=204)
 def subscribe(body: SubscribeRequest, db: Session = Depends(get_db)):
     existing = db.query(PushSubscription).filter_by(endpoint=body.endpoint).first()
+    now = datetime.now()
     if existing:
         existing.p256dh = body.p256dh
         existing.auth = body.auth
+        existing.last_registered_at = now
     else:
-        db.add(PushSubscription(endpoint=body.endpoint, p256dh=body.p256dh, auth=body.auth))
+        db.add(PushSubscription(
+            endpoint=body.endpoint, p256dh=body.p256dh, auth=body.auth,
+            last_registered_at=now,
+        ))
     db.commit()
 
 
@@ -62,6 +69,9 @@ def test_push(db: Session = Depends(get_db)):
         results.append({"endpoint": sub.endpoint[:40] + "...", "result": result})
         if result == "gone":
             db.delete(sub)
+        else:
+            sub.last_push_at = datetime.now()
+            sub.last_push_result = result
     db.commit()
 
     return {"results": results}

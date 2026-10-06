@@ -28,6 +28,18 @@ async function initNotificationButton() {
     btn.dataset.subscribed = existing ? 'true' : 'false';
     updateNotifyButton(btn, existing ? 'subscribed' : Notification.permission);
 
+    // Re-register on every app open. The server stamps last_registered_at,
+    // so the preferences page can tell a device that still opens the app
+    // from one that has gone quiet. It also restores a row the server
+    // pruned while the browser kept its subscription.
+    if (existing) {
+        fetch('/push/subscribe', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify(await getSubscriptionPayload(existing)),
+        }).catch(err => console.error('Push re-register failed:', err));
+    }
+
     btn.addEventListener('click', async () => {
         try {
             const sub = await reg.pushManager.getSubscription();
