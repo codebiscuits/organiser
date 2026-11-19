@@ -196,13 +196,55 @@ class TestCreateTask:
         task_id = data["id"]
 
         all_tasks = db.query(Task).all()
-        assert len(all_tasks) == 2  # main + prep
+        assert len(all_tasks) == 3  # main + travel + prep
 
         prep = db.query(Task).filter(Task.title.like("Getting ready for%")).first()
         assert prep is not None
         assert prep.estimated_duration == 30
-        # Prep task scheduled 30 min before the appointment
+        # Getting ready comes before the 30-minute travel task
+        assert prep.scheduled_at == datetime(2099, 6, 1, 9, 0)
+
+    def test_create_appointment_generates_travel_task_after_getting_ready(self, client, db):
+        create_task(client, {**APPOINTMENT_PAYLOAD, "prep_duration": 20, "location": "Work"})
+
+        travel = db.query(Task).filter(Task.title == "Travel to: Doctor").one()
+        prep = db.query(Task).filter(Task.title == "Getting ready for: Doctor").one()
+        assert travel.type == "appointment"
+        assert travel.estimated_duration == 30
+        assert travel.scheduled_at == datetime(2099, 6, 1, 9, 30)
+        # Getting ready (20 min) ends exactly when travel starts
+        assert prep.scheduled_at == datetime(2099, 6, 1, 9, 10)
+
+    def test_create_appointment_without_prep_still_gets_travel_task(self, client, db):
+        create_task(client, APPOINTMENT_PAYLOAD)
+
+        assert db.query(Task).count() == 2  # main + travel
+        travel = db.query(Task).filter(Task.title == "Travel to: Doctor").one()
+        assert travel.scheduled_at == datetime(2099, 6, 1, 9, 30)
+
+    @pytest.mark.parametrize("location", ["Home", "home", " HOME "])
+    def test_create_appointment_at_home_gets_no_travel_task(self, client, db, location):
+        create_task(client, {**APPOINTMENT_PAYLOAD, "prep_duration": 30, "location": location})
+
+        assert db.query(Task).filter(Task.title.like("Travel to:%")).count() == 0
+        prep = db.query(Task).filter(Task.title.like("Getting ready for%")).one()
+        # With no travel, getting ready sits directly before the appointment
         assert prep.scheduled_at == datetime(2099, 6, 1, 9, 30)
+
+    def test_creating_an_appointment_does_not_duplicate_other_appointments_tasks(self, client, db):
+        create_task(client, {**APPOINTMENT_PAYLOAD, "prep_duration": 30})
+        create_task(client, {**APPOINTMENT_PAYLOAD, "title": "Dentist", "prep_duration": 30})
+
+        assert db.query(Task).filter(Task.title == "Travel to: Doctor").count() == 1
+        assert db.query(Task).filter(Task.title == "Getting ready for: Doctor").count() == 1
+        assert db.query(Task).filter(Task.title == "Travel to: Dentist").count() == 1
+        assert db.query(Task).count() == 6
+
+    def test_non_appointment_gets_no_travel_task(self, client, db):
+        create_task(client, ERRAND_PAYLOAD)
+        create_task(client, DEADLINE_PAYLOAD)
+
+        assert db.query(Task).filter(Task.title.like("Travel to:%")).count() == 0
 
     def test_create_task_missing_required_field_returns_422(self, client, db):
         resp = client.post("/tasks/", json={"type": "errand"})  # missing title, importance

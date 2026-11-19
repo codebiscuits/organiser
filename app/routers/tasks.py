@@ -737,6 +737,14 @@ async def get_task(task_id: str, db: Session = Depends(get_db)):
     return task
 
 
+TRAVEL_DURATION_MINUTES = 30
+
+
+def _is_home_location(location: str | None) -> bool:
+    """An appointment at Home needs no travel task."""
+    return (location or "").strip().lower() == "home"
+
+
 @router.post("/", response_model=TaskResponse)
 async def create_task(task_data: TaskCreate, db: Session = Depends(get_db)):
     """
@@ -778,17 +786,34 @@ async def create_task(task_data: TaskCreate, db: Session = Depends(get_db)):
     if task_data.notification_offsets:
         _sync_task_notifications(db, task, task_data.notification_offsets)
 
-    if task_data.type == "appointment" and task_data.prep_duration and task_data.scheduled_at:
-        prep_task = Task(
-            type="appointment",
-            title=f"Getting ready for: {task_data.title}",
-            estimated_duration=task_data.prep_duration,
-            importance=task_data.importance,
-            urgency=3,
-            scheduled_at=task_data.scheduled_at - timedelta(minutes=task_data.prep_duration),
-            status="pending",
-        )
-        db.add(prep_task)
+    if task_data.type == "appointment" and task_data.scheduled_at:
+        # Order before an appointment: getting ready, then travel, then the
+        # appointment. Ross (18 Nov 2026): every appointment gets a 30-minute
+        # travel task, except one whose location is Home.
+        travel_minutes = 0
+        if not _is_home_location(task_data.location):
+            travel_minutes = TRAVEL_DURATION_MINUTES
+            db.add(Task(
+                type="appointment",
+                title=f"Travel to: {task_data.title}",
+                estimated_duration=travel_minutes,
+                importance=task_data.importance,
+                urgency=3,
+                scheduled_at=task_data.scheduled_at - timedelta(minutes=travel_minutes),
+                status="pending",
+            ))
+        if task_data.prep_duration:
+            prep_task = Task(
+                type="appointment",
+                title=f"Getting ready for: {task_data.title}",
+                estimated_duration=task_data.prep_duration,
+                importance=task_data.importance,
+                urgency=3,
+                scheduled_at=task_data.scheduled_at
+                - timedelta(minutes=travel_minutes + task_data.prep_duration),
+                status="pending",
+            )
+            db.add(prep_task)
 
     db.commit()
     db.refresh(task)
