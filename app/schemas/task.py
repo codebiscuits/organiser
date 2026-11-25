@@ -123,6 +123,7 @@ class TaskResponse(BaseModel):
     allowed_days: str | None = None
     generated_from_task_id: str | None = None
     notification_offsets: list[int] = []
+    default_days_until_next: int | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -136,7 +137,8 @@ class TaskCompleteRequest(BaseModel):
 
 
 class VariableRecurringCompleteRequest(TaskCompleteRequest):
-    days_until_next: int = Field(..., ge=1)
+    # Optional: when left out, the task's saved default is used.
+    days_until_next: int | None = Field(None, ge=1)
 
 
 class WorkoutCompleteRequest(BaseModel):

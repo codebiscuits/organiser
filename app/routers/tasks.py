@@ -25,7 +25,7 @@ from app.schemas.task import (
 )
 from app.models.workout import PerformedSet
 from app.services.workout_algorithm import select_todays_exercises, get_todays_intensity
-from app.services.recurrence import generate_projections, delete_task_children, rebuild_future_projections
+from app.services.recurrence import generate_projections, delete_task_children, rebuild_future_projections, default_days_until_next
 from app.services.prioritisation import get_prioritised_tasks_with_metadata
 
 router = APIRouter()
@@ -476,6 +476,7 @@ async def get_today_tasks(db: Session = Depends(get_db)):
             "scheduled_at": pt.task.scheduled_at.isoformat() if pt.task.scheduled_at else None,
             "location": pt.task.location,
             "allow_afternoon": pt.task.allow_afternoon,
+            "default_days_until_next": pt.task.default_days_until_next,
         }
 
     tasks = [pt_to_json(pt) for pt in scheduled]
@@ -881,7 +882,7 @@ async def get_variable_complete_form(
     response = templates.TemplateResponse(
         request,
         "components/variable_complete_form.html",
-        {"task": task, "preset": preset, "recurrence": recurrence},
+        {"task": task, "default_days": default_days_until_next(recurrence, preset)},
     )
     response.headers["Cache-Control"] = "no-store"
     return response
@@ -890,17 +891,24 @@ async def get_variable_complete_form(
 @router.post("/{task_id}/complete/variable", response_class=HTMLResponse)
 async def complete_variable_recurring_task(
     task_id: str,
-    days_until_next: int = Form(..., ge=1),
+    days_until_next: int | None = Form(None, ge=1),
     actual_duration: int | None = Form(None),
     notes: str | None = Form(None),
     db: Session = Depends(get_db)
 ):
-    """Complete a variable recurring task and schedule the next occurrence."""
+    """Complete a variable recurring task and schedule the next occurrence.
+
+    days_until_next is optional. When it is left out, the task's saved
+    default is used (see Task.default_days_until_next), so a client such as
+    the organisercli `org done` can accept the default without asking.
+    """
     task = db.query(Task).filter(Task.id == task_id).first()
     if not task:
         raise HTTPException(status_code=404, detail="Task not found")
     if task.type != "variable_recurring":
         raise HTTPException(status_code=400, detail="Task is not variable recurring")
+    if days_until_next is None:
+        days_until_next = task.default_days_until_next
 
     task_title = task.title
     task_snap = json.dumps(task_to_dict(task))

@@ -51,7 +51,13 @@ async def admin_refresh_projections(db: Session = Depends(get_db)):
     
     today = date.today()
     
-    db.query(Projection).filter(Projection.due_date >= today).delete()
+    # Leave variable recurring projections alone: each holds the one next
+    # date the user chose, and refresh_projections does not rebuild them.
+    vrt_ids = db.query(Task.id).filter(Task.type == "variable_recurring")
+    db.query(Projection).filter(
+        Projection.due_date >= today,
+        Projection.task_id.not_in(vrt_ids),
+    ).delete(synchronize_session=False)
     db.commit()
     
     refresh_projections(db, months_ahead=3)
@@ -146,7 +152,27 @@ async def admin_task_create(
     sync_prep_task(db, task)
     db.commit()
 
-    if type in ("recurring", "variable_recurring", "workout") and interval_type:
+    # The shared form fields hide the interval-type select for a variable
+    # recurring task, so it never posts interval_type. Without this default
+    # the task got no Recurrence row, so its saved gap was lost and the
+    # "When next?" box always showed 7.
+    if type == "variable_recurring" and not interval_type:
+        interval_type = "daily"
+
+    if type == "variable_recurring" and interval_type:
+        recurrence = Recurrence(
+            task_id=task.id,
+            interval_type=interval_type,
+            interval_multiple=interval_multiple or 1,
+            start_date=date.fromisoformat(start_date) if start_date else None,
+        )
+        db.add(recurrence)
+        db.flush()
+        # One projection, not a daily pattern: a variable recurring task's
+        # next date is set each time it is completed.
+        rebuild_future_projections(db, recurrence, type)
+        db.commit()
+    elif type in ("recurring", "workout") and interval_type:
         recurrence = Recurrence(
             task_id=task.id,
             interval_type=interval_type,
@@ -238,6 +264,14 @@ async def admin_task_update(
     task.scheduled_time = time.fromisoformat(scheduled_time) if scheduled_time else None
 
     existing_recurrence = db.query(Recurrence).filter(Recurrence.task_id == task_id).first()
+
+    # See admin_task_create: a variable recurring task posts no
+    # interval_type. Before this, saving one here took the "switching away
+    # from a recurring type" branch below and deleted its rule and its
+    # projection. Keep an existing rule's unit, so a weekly x 2 rule stays
+    # 14 days.
+    if type == "variable_recurring" and not interval_type:
+        interval_type = existing_recurrence.interval_type if existing_recurrence else "daily"
 
     if type in ("recurring", "variable_recurring", "workout") and interval_type:
         if existing_recurrence:
