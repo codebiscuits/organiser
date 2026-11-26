@@ -68,7 +68,7 @@ function taskForm() {
             location: '{{ task.location|e if task and task.location else '' }}',
             recurrence: {
                 interval_type: '{{ recurrence.interval_type if recurrence else "daily" }}',
-                interval_multiple: {{ recurrence.interval_multiple if recurrence else 1 }},
+                interval_multiple: {{ recurrence.interval_multiple if recurrence else (7 if task and task.type == 'variable_recurring' else 1) }},
                 day_of_week: '{{ recurrence.day_of_week if recurrence and recurrence.day_of_week else '' }}',
                 day_of_month: '{{ recurrence.day_of_month if recurrence and recurrence.day_of_month else '' }}',
                 month_of_year: '{{ recurrence.month_of_year if recurrence and recurrence.month_of_year else '' }}',

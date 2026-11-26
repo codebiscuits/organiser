@@ -49,6 +49,24 @@ class Task(Base):
         lazy="select",
     )
 
+    # Read-only links used to work out default_days_until_next for the API.
+    recurrence_rule = relationship(
+        "Recurrence",
+        primaryjoin="Task.id == foreign(Recurrence.task_id)",
+        uselist=False,
+        viewonly=True,
+        lazy="select",
+    )
+    preset = relationship("TaskPreset", viewonly=True, lazy="select")
+
+    @property
+    def default_days_until_next(self):
+        """Saved default gap in days for a variable recurring task, else None."""
+        if self.type != "variable_recurring":
+            return None
+        from app.services.recurrence import default_days_until_next
+        return default_days_until_next(self.recurrence_rule, self.preset)
+
     @property
     def notification_offsets(self):
         return sorted(n.offset_minutes for n in self.notifications)

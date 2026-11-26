@@ -2,7 +2,35 @@ from datetime import date, datetime, time, timedelta, timezone
 from sqlalchemy.orm import Session
 
 from app.models.recurrence import Recurrence, Projection, ProjectionExclusion
-from app.models.task import CompletedTask
+from app.models.task import CompletedTask, Task
+
+
+# Days in one unit of a recurrence interval. Used only to turn a variable
+# recurring task's saved interval into a "days until next" default, so a
+# month is 30 days and a year 365: the user can still change it.
+UNIT_DAYS = {"daily": 1, "weekly": 7, "monthly": 30, "yearly": 365}
+FALLBACK_DAYS_UNTIL_NEXT = 7
+
+
+def _interval_in_days(interval_type: str | None, interval_multiple: int | None) -> int | None:
+    if not interval_multiple:
+        return None
+    return interval_multiple * UNIT_DAYS.get(interval_type or "daily", 1)
+
+
+def default_days_until_next(recurrence, preset=None) -> int:
+    """The default for a variable recurring task's "When next?" box.
+
+    The task's own rule wins, then its preset's, then 7. The unit counts:
+    a rule stored as weekly x 2 gives 14, not 2.
+    """
+    for source in (recurrence, preset):
+        if source is None:
+            continue
+        days = _interval_in_days(source.interval_type, source.interval_multiple)
+        if days:
+            return days
+    return FALLBACK_DAYS_UNTIL_NEXT
 
 
 def parse_day_list(day_string: str | None) -> list[int]:
@@ -179,8 +207,16 @@ def refresh_projections(db: Session, months_ahead: int = 3):
     today = date.today()
     end_date = today + timedelta(days=months_ahead * 30)
     
-    # Get all recurrence rules
-    recurrences = db.query(Recurrence).all()
+    # Get all recurrence rules, except variable recurring ones. A variable
+    # recurring task has exactly one projection, set when it is completed.
+    # Its rule only holds the default for the next gap, so generating a
+    # daily pattern from it would fill the list with copies of the task.
+    recurrences = (
+        db.query(Recurrence)
+        .join(Task, Task.id == Recurrence.task_id)
+        .filter(Task.type != "variable_recurring")
+        .all()
+    )
     
     for recurrence in recurrences:
         # Skip if end_date is in the past
