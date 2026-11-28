@@ -137,9 +137,14 @@ def _build_recurrence_and_projections(db: Session, task_id: str, task_type: str,
     db.flush()
 
     start = max(date.today(), recurrence.start_date) if recurrence.start_date else date.today()
+    # Respect the rule's end_date, as rebuild_future_projections and
+    # refresh_projections already do. Without this, a task ending 19 Dec
+    # got a full 90 days of projections, into February (D00SJV).
+    end = start + timedelta(days=90)
+    if recurrence.end_date:
+        end = min(end, recurrence.end_date)
 
     if task_type in ("recurring", "workout"):
-        end = start + timedelta(days=90)
         for projection in generate_projections(db, recurrence, start, end):
             existing = db.query(Projection).filter(
                 Projection.task_id == projection.task_id,
@@ -147,7 +152,7 @@ def _build_recurrence_and_projections(db: Session, task_id: str, task_type: str,
             ).first()
             if not existing:
                 db.add(projection)
-    elif task_type == "variable_recurring":
+    elif task_type == "variable_recurring" and start <= end:
         db.add(Projection(task_id=task_id, due_date=start))
 
     return recurrence
