@@ -54,8 +54,8 @@ function taskForm() {
         allowedDays: [{% if task and task.allowed_days %}{{ task.allowed_days.split(',')|map('tojson')|join(',') }}{% endif %}],
         form: {
             type: '{{ task.type if task else '' }}',
-            title: '{{ task.title|e if task else '' }}',
-            notes: '{{ task.notes|e if task and task.notes else '' }}',
+            title: {{ (task.title if task else '')|tojson }},
+            notes: {{ (task.notes if task and task.notes else '')|tojson }},
             estimated_duration: {{ task.estimated_duration if task and task.estimated_duration else 'null' }},
             importance: {{ task.importance if task and task.importance else 2 }},
             urgency: {{ task.urgency if task and task.urgency else 2 }},
@@ -65,7 +65,7 @@ function taskForm() {
             scheduled_at: '{{ task.scheduled_at.strftime("%Y-%m-%dT%H:%M") if task and task.scheduled_at else '' }}',
             prep_duration: {{ task.prep_duration if task and task.prep_duration else 'null' }},
             scheduled_time: '{{ task.scheduled_time.strftime("%H:%M") if task and task.scheduled_time else '' }}',
-            location: '{{ task.location|e if task and task.location else '' }}',
+            location: {{ (task.location if task and task.location else '')|tojson }},
             recurrence: {
                 interval_type: '{{ recurrence.interval_type if recurrence else "daily" }}',
                 interval_multiple: {{ recurrence.interval_multiple if recurrence else (7 if task and task.type == 'variable_recurring' else 1) }},
@@ -78,7 +78,7 @@ function taskForm() {
         },
         titleDuplicateWarning: false,
         async checkTitleDuplicate() {
-            this.titleDuplicateWarning = await fetchTitleDuplicate(this.form.title, {{ ('"' ~ task.id ~ '"') if task else 'null' }});
+            this.titleDuplicateWarning = await fetchTitleDuplicate(this.form.title, {{ (task.id|string)|tojson if task else 'null' }});
         },
         showUrgency() {
             return ['errand', 'recurring', 'variable_recurring', 'workout'].includes(this.form.type);

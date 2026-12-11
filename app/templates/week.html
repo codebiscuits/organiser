@@ -224,10 +224,15 @@ document.addEventListener('alpine:init', () => {
                 card.dataset.taskId = task.id;
                 card.style.top = top + 'px';
                 card.style.height = height + 'px';
-                card.innerHTML = `
-                    <span class="week-task-title">${task.title}</span>
-                    <span class="week-task-time">${taskDate.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false })}</span>
-                `;
+                // Text nodes, not innerHTML: a task title is stored text and must never
+                // become markup (security fix, 2026-12-11).
+                const titleSpan = document.createElement('span');
+                titleSpan.className = 'week-task-title';
+                titleSpan.textContent = task.title;
+                const timeSpan = document.createElement('span');
+                timeSpan.className = 'week-task-time';
+                timeSpan.textContent = taskDate.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false });
+                card.append(titleSpan, timeSpan);
                 
                 card.addEventListener('click', (e) => {
                     e.stopPropagation();

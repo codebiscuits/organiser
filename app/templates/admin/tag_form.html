@@ -4,10 +4,13 @@
 
 {% block content %}
 <section class="admin-section" x-data="{
-    icon: '{{ tag.icon if tag else 'tag' }}',
+    icon: {{ (tag.icon if tag else 'tag')|tojson|forceescape }},
     renderIcon() {
+        // The icon name is stored text: set it as an attribute, never as markup.
         const el = this.$refs.iconPreview;
-        el.innerHTML = '<i data-lucide=\'' + this.icon + '\'></i>';
+        const i = document.createElement('i');
+        i.setAttribute('data-lucide', this.icon);
+        el.replaceChildren(i);
         lucide.createIcons({ el: el });
     }
 }" x-init="renderIcon()">
