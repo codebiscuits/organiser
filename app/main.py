@@ -1,7 +1,8 @@
 from contextlib import asynccontextmanager
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
@@ -20,6 +21,28 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Life Organiser", lifespan=lifespan)
+
+SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+
+
+@app.middleware("http")
+async def same_origin_only(request: Request, call_next):
+    """Refuse a change (POST, PUT, DELETE and so on) that another site's page started.
+
+    The app has no login, so without this any web page open in Ross's browser
+    on the tailnet could submit the admin forms and change or delete tasks
+    (VulnLLM flags, 2026-12-12). Browsers send Sec-Fetch-Site and Origin;
+    scripts, Hermes and the Go client send neither, so they are not affected.
+    """
+    if request.method not in SAFE_METHODS:
+        fetch_site = request.headers.get("sec-fetch-site")
+        if fetch_site and fetch_site not in ("same-origin", "none"):
+            return JSONResponse({"detail": "this request came from another site"}, status_code=403)
+        origin = request.headers.get("origin")
+        if origin and urlsplit(origin).netloc != request.headers.get("host", ""):
+            return JSONResponse({"detail": "this request came from another site"}, status_code=403)
+    return await call_next(request)
+
 
 # Create database tables
 Base.metadata.create_all(bind=engine)
