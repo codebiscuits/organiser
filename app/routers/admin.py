@@ -635,7 +635,8 @@ _QUIET_AFTER_DAYS = 7
 def _days_ago(when: Optional[datetime]) -> str:
     if when is None:
         return "never"
-    days = (datetime.now() - when).days
+    # Calendar days, so 23:30 last night reads "yesterday", not "today".
+    days = (datetime.now().date() - when.date()).days
     if days <= 0:
         return f"today, {when:%H:%M}"
     if days == 1:
@@ -660,7 +661,9 @@ def _describe_push_device(sub) -> dict:
         last_push = "none sent yet"
     return {
         "service": service,
-        "first_registered": _days_ago(sub.created_at),
+        # created_at comes from SQLite's CURRENT_TIMESTAMP, which is UTC; the
+        # other times are UK local. A date alone is right in both seasons.
+        "first_registered": f"{sub.created_at:%d %b %Y}" if sub.created_at else "unknown",
         "last_registered": _days_ago(sub.last_registered_at),
         "quiet": quiet,
         "last_push": last_push,

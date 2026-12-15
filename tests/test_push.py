@@ -665,3 +665,22 @@ class TestSubscriptionStatus:
         resp = client.get("/admin/user")
         assert "accepted by the push service today" in resp.text
         assert "May have gone quiet" not in resp.text
+
+
+class TestDaysAgo:
+    """Calendar days, not 24-hour blocks (review fix, 2026-12-15)."""
+
+    def test_late_last_night_is_yesterday_not_today(self, monkeypatch):
+        from datetime import datetime
+        import app.routers.admin as admin
+
+        class Fixed(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return cls(2026, 12, 15, 8, 0)
+
+        monkeypatch.setattr(admin, "datetime", Fixed)
+        assert admin._days_ago(datetime(2026, 12, 14, 23, 30)) == "yesterday, 23:30"
+        assert admin._days_ago(datetime(2026, 12, 15, 7, 0)) == "today, 07:00"
+        assert admin._days_ago(datetime(2026, 12, 12, 9, 0)) == "3 days ago (12 Dec)"
+        assert admin._days_ago(None) == "never"

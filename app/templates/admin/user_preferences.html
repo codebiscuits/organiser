@@ -29,7 +29,7 @@
                     <strong>{{ d.service }}</strong><br>
                     Last opened the app: {{ d.last_registered }}{% if d.quiet %}. May have gone quiet{% endif %}<br>
                     Last notification: {{ d.last_push }}<br>
-                    <span class="form-hint">Registered {{ d.first_registered }}</span>
+                    <span class="form-hint">Registered on {{ d.first_registered }}</span>
                 </li>
                 {% endfor %}
             </ul>
