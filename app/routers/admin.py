@@ -643,12 +643,66 @@ async def admin_exercise_delete(exercise_id: int, db: Session = Depends(get_db))
 
 @router.get("/user")
 async def user_preferences(request: Request, db: Session = Depends(get_db)):
+    from app.models.push_subscription import PushSubscription
+
     user = get_or_create_user(db)
+    subs = db.query(PushSubscription).order_by(PushSubscription.created_at).all()
     return templates.TemplateResponse(
         request,
         "admin/user_preferences.html",
-        {"user": user},
+        {"user": user, "push_devices": [_describe_push_device(s) for s in subs]},
     )
+
+
+# The endpoint host names the browser's push service, which is the only
+# device information a subscription carries.
+_PUSH_SERVICES = {
+    "fcm.googleapis.com": "Chrome or Android",
+    "updates.push.services.mozilla.com": "Firefox",
+    "web.push.apple.com": "Safari or iPhone",
+}
+
+# A device that has not opened the app for this long is flagged.
+_QUIET_AFTER_DAYS = 7
+
+
+def _days_ago(when: Optional[datetime]) -> str:
+    if when is None:
+        return "never"
+    # Calendar days, so 23:30 last night reads "yesterday", not "today".
+    days = (datetime.now().date() - when.date()).days
+    if days <= 0:
+        return f"today, {when:%H:%M}"
+    if days == 1:
+        return f"yesterday, {when:%H:%M}"
+    return f"{days} days ago ({when:%d %b})"
+
+
+def _describe_push_device(sub) -> dict:
+    from urllib.parse import urlparse
+
+    host = urlparse(sub.endpoint).hostname or ""
+    service = _PUSH_SERVICES.get(host, host or "unknown")
+    quiet = (
+        sub.last_registered_at is None
+        or (datetime.now() - sub.last_registered_at).days >= _QUIET_AFTER_DAYS
+    )
+    if sub.last_push_result == "ok":
+        last_push = f"accepted by the push service {_days_ago(sub.last_push_at)}"
+    elif sub.last_push_result == "failed":
+        last_push = f"FAILED {_days_ago(sub.last_push_at)}"
+    else:
+        last_push = "none sent yet"
+    return {
+        "service": service,
+        # created_at comes from SQLite's CURRENT_TIMESTAMP, which is UTC; the
+        # other times are UK local. A date alone is right in both seasons.
+        "first_registered": f"{sub.created_at:%d %b %Y}" if sub.created_at else "unknown",
+        "last_registered": _days_ago(sub.last_registered_at),
+        "quiet": quiet,
+        "last_push": last_push,
+        "push_failed": sub.last_push_result == "failed",
+    }
 
 
 @router.post("/user")

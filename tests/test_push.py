@@ -586,3 +586,101 @@ class TestDescribeLead:
     ])
     def test_reads_the_way_a_person_would_say_it(self, minutes, expected):
         assert scheduler_service._describe_lead(minutes) == expected
+
+
+# ---------------------------------------------------------------------------
+# Subscription status: so a quiet phone looks different from a working one
+# ---------------------------------------------------------------------------
+
+class TestSubscriptionStatus:
+    def test_subscribe_stamps_last_registered(self, client, db):
+        client.post("/push/subscribe", json={"endpoint": "https://x", "p256dh": "p", "auth": "a"})
+        row = db.query(PushSubscription).filter_by(endpoint="https://x").one()
+        assert row.last_registered_at is not None
+
+    def test_resubscribe_moves_last_registered_forward(self, client, db):
+        client.post("/push/subscribe", json={"endpoint": "https://x", "p256dh": "p", "auth": "a"})
+        row = db.query(PushSubscription).filter_by(endpoint="https://x").one()
+        row.last_registered_at = datetime.now() - timedelta(days=30)
+        db.commit()
+
+        client.post("/push/subscribe", json={"endpoint": "https://x", "p256dh": "p", "auth": "a"})
+        db.refresh(row)
+        assert datetime.now() - row.last_registered_at < timedelta(minutes=1)
+
+    def test_send_records_ok_and_failed_per_subscription(self, db):
+        a, b = _sub("https://a"), _sub("https://b")
+        db.add_all([a, b])
+        db.commit()
+
+        def fake_send(sub, title, body):
+            return "ok" if sub.endpoint == "https://a" else "failed"
+
+        with patch.object(scheduler_service, "send_push", side_effect=fake_send):
+            scheduler_service._send_to_all(db, [a, b], "t", "b")
+        db.commit()
+
+        assert a.last_push_result == "ok" and a.last_push_at is not None
+        assert b.last_push_result == "failed" and b.last_push_at is not None
+
+    def test_test_endpoint_records_result(self, client, db, monkeypatch):
+        from app.routers import push as push_router
+        monkeypatch.setattr(push_router.settings, "vapid_private_key", "key")
+        db.add(_sub("https://a"))
+        db.commit()
+
+        with patch.object(push_router, "send_push", return_value="ok"):
+            client.post("/push/test")
+
+        row = db.query(PushSubscription).filter_by(endpoint="https://a").one()
+        assert row.last_push_result == "ok"
+
+    def test_preferences_page_says_when_no_device_is_registered(self, client, db):
+        resp = client.get("/admin/user")
+        assert resp.status_code == 200
+        assert "No device is registered" in resp.text
+
+    def test_preferences_page_flags_a_quiet_device(self, client, db):
+        sub = _sub("https://fcm.googleapis.com/fcm/send/abc")
+        sub.last_registered_at = datetime.now() - timedelta(days=10)
+        sub.last_push_at = datetime.now() - timedelta(days=10)
+        sub.last_push_result = "failed"
+        db.add(sub)
+        db.commit()
+
+        resp = client.get("/admin/user")
+        assert "Chrome or Android" in resp.text
+        assert "10 days ago" in resp.text
+        assert "May have gone quiet" in resp.text
+        assert "FAILED" in resp.text
+
+    def test_preferences_page_shows_a_working_device_without_warning(self, client, db):
+        sub = _sub("https://fcm.googleapis.com/fcm/send/abc")
+        sub.last_registered_at = datetime.now()
+        sub.last_push_at = datetime.now()
+        sub.last_push_result = "ok"
+        db.add(sub)
+        db.commit()
+
+        resp = client.get("/admin/user")
+        assert "accepted by the push service today" in resp.text
+        assert "May have gone quiet" not in resp.text
+
+
+class TestDaysAgo:
+    """Calendar days, not 24-hour blocks (review fix, 2026-12-15)."""
+
+    def test_late_last_night_is_yesterday_not_today(self, monkeypatch):
+        from datetime import datetime
+        import app.routers.admin as admin
+
+        class Fixed(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return cls(2026, 12, 15, 8, 0)
+
+        monkeypatch.setattr(admin, "datetime", Fixed)
+        assert admin._days_ago(datetime(2026, 12, 14, 23, 30)) == "yesterday, 23:30"
+        assert admin._days_ago(datetime(2026, 12, 15, 7, 0)) == "today, 07:00"
+        assert admin._days_ago(datetime(2026, 12, 12, 9, 0)) == "3 days ago (12 Dec)"
+        assert admin._days_ago(None) == "never"

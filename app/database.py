@@ -28,6 +28,9 @@ def run_migrations(eng):
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP
         )""",
         "ALTER TABLE action_log ADD COLUMN exclusions_snapshot TEXT",
+        "ALTER TABLE push_subscriptions ADD COLUMN last_registered_at DATETIME",
+        "ALTER TABLE push_subscriptions ADD COLUMN last_push_at DATETIME",
+        "ALTER TABLE push_subscriptions ADD COLUMN last_push_result VARCHAR",
         "ALTER TABLE tasks ADD COLUMN deadline_auto BOOLEAN NOT NULL DEFAULT 0",
         "ALTER TABLE tasks ADD COLUMN planning_window_days INTEGER CHECK (planning_window_days >= 0)",
         # Prep tasks represent a specific future start signal; without a

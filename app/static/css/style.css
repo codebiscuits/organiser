@@ -1810,3 +1810,8 @@ main {
     border-color: var(--accent-deep);
     color: var(--accent-deep);
 }
+
+/* Push notification devices on the preferences page */
+.push-devices { list-style: none; padding: 0; margin: 0.25rem 0; }
+.push-device { padding: 0.5rem 0.75rem; margin-bottom: 0.5rem; border-left: 3px solid var(--success, #3a3); }
+.push-device-warn { border-left: 3px solid var(--danger, #c33); }
