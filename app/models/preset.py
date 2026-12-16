@@ -19,6 +19,7 @@ class TaskPreset(Base):
     deadline_at = Column(DateTime)
     scheduled_at = Column(DateTime)
     prep_duration = Column(Integer)
+    travel_minutes = Column(Integer)  # appointments: minutes of travel before
     scheduled_time = Column(Time)
     location = Column(String)
     # Recurrence fields (flattened)

@@ -55,6 +55,14 @@ def run_migrations(eng):
                deadline_auto = 1
            WHERE type = 'errand' AND deadline_at IS NULL""",
         "ALTER TABLE tasks ADD COLUMN generated_from_task_id VARCHAR",
+        "ALTER TABLE task_presets ADD COLUMN travel_minutes INTEGER",
+        # Ross (15 Dec 2026): work shifts keep their 30-minute travel task
+        # after travel became an answer per appointment. The Work preset
+        # carries it. Runs on every startup but only fills an empty value.
+        """UPDATE task_presets
+           SET travel_minutes = 30
+           WHERE name = 'Work' AND type = 'appointment'
+             AND travel_minutes IS NULL""",
     ]
     with eng.connect() as conn:
         for sql in migrations:

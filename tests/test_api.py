@@ -192,39 +192,81 @@ class TestCreateTask:
             **APPOINTMENT_PAYLOAD,
             "prep_duration": 30,
         }
-        data = create_task(client, payload)
-        task_id = data["id"]
+        create_task(client, payload)
 
         all_tasks = db.query(Task).all()
-        assert len(all_tasks) == 3  # main + travel + prep
+        assert len(all_tasks) == 2  # main + prep; no travel answer given
 
         prep = db.query(Task).filter(Task.title.like("Getting ready for%")).first()
         assert prep is not None
         assert prep.estimated_duration == 30
-        # Getting ready comes before the 30-minute travel task
-        assert prep.scheduled_at == datetime(2099, 6, 1, 9, 0)
+        assert prep.scheduled_at == datetime(2099, 6, 1, 9, 30)
 
-    def test_create_appointment_generates_travel_task_after_getting_ready(self, client, db):
-        create_task(client, {**APPOINTMENT_PAYLOAD, "prep_duration": 20, "location": "Work"})
+    # Ross (15 Dec 2026): only an appointment away from home gets a travel
+    # task, and its length is the travel time he gives, not a fixed 30.
+
+    def test_away_appointment_gets_travel_task_with_given_minutes(self, client, db):
+        create_task(client, {**APPOINTMENT_PAYLOAD, "prep_duration": 20,
+                             "at_home": False, "travel_minutes": 15})
 
         travel = db.query(Task).filter(Task.title == "Travel to: Doctor").one()
         prep = db.query(Task).filter(Task.title == "Getting ready for: Doctor").one()
         assert travel.type == "appointment"
-        assert travel.estimated_duration == 30
-        assert travel.scheduled_at == datetime(2099, 6, 1, 9, 30)
+        assert travel.estimated_duration == 15
+        assert travel.scheduled_at == datetime(2099, 6, 1, 9, 45)
         # Getting ready (20 min) ends exactly when travel starts
-        assert prep.scheduled_at == datetime(2099, 6, 1, 9, 10)
+        assert prep.scheduled_at == datetime(2099, 6, 1, 9, 25)
 
-    def test_create_appointment_without_prep_still_gets_travel_task(self, client, db):
-        create_task(client, APPOINTMENT_PAYLOAD)
+    def test_away_appointment_without_prep_still_gets_travel_task(self, client, db):
+        create_task(client, {**APPOINTMENT_PAYLOAD, "at_home": False, "travel_minutes": 40})
 
         assert db.query(Task).count() == 2  # main + travel
         travel = db.query(Task).filter(Task.title == "Travel to: Doctor").one()
-        assert travel.scheduled_at == datetime(2099, 6, 1, 9, 30)
+        assert travel.scheduled_at == datetime(2099, 6, 1, 9, 20)
+
+    def test_travel_minutes_alone_means_away(self, client, db):
+        create_task(client, {**APPOINTMENT_PAYLOAD, "travel_minutes": 25})
+
+        travel = db.query(Task).filter(Task.title == "Travel to: Doctor").one()
+        assert travel.estimated_duration == 25
+
+    def test_at_home_appointment_gets_no_travel_task(self, client, db):
+        create_task(client, {**APPOINTMENT_PAYLOAD, "prep_duration": 30,
+                             "at_home": True, "travel_minutes": 30})
+
+        assert db.query(Task).filter(Task.title.like("Travel to:%")).count() == 0
+        prep = db.query(Task).filter(Task.title.like("Getting ready for%")).one()
+        assert prep.scheduled_at == datetime(2099, 6, 1, 9, 30)
+
+    def test_appointment_with_no_travel_answer_gets_no_travel_task(self, client, db):
+        # The 29 Dec packing task had no location and got a travel task.
+        create_task(client, {**APPOINTMENT_PAYLOAD, "prep_duration": 30})
+
+        assert db.query(Task).filter(Task.title.like("Travel to:%")).count() == 0
+
+    def test_away_appointment_without_travel_minutes_is_refused(self, client, db):
+        resp = client.post("/tasks/", json={**APPOINTMENT_PAYLOAD, "at_home": False})
+
+        assert resp.status_code == 422
+        assert "travel_minutes" in resp.text
+        assert db.query(Task).count() == 0
+
+    def test_away_appointment_with_zero_travel_minutes_is_refused(self, client, db):
+        resp = client.post("/tasks/", json={**APPOINTMENT_PAYLOAD, "at_home": False,
+                                            "travel_minutes": 0})
+
+        assert resp.status_code == 422
+        assert db.query(Task).count() == 0
+
+    def test_negative_travel_minutes_is_refused(self, client, db):
+        resp = client.post("/tasks/", json={**APPOINTMENT_PAYLOAD, "travel_minutes": -5})
+
+        assert resp.status_code == 422
 
     @pytest.mark.parametrize("location", ["Home", "home", " HOME "])
-    def test_create_appointment_at_home_gets_no_travel_task(self, client, db, location):
-        create_task(client, {**APPOINTMENT_PAYLOAD, "prep_duration": 30, "location": location})
+    def test_create_appointment_at_home_location_gets_no_travel_task(self, client, db, location):
+        create_task(client, {**APPOINTMENT_PAYLOAD, "prep_duration": 30, "location": location,
+                             "travel_minutes": 20})
 
         assert db.query(Task).filter(Task.title.like("Travel to:%")).count() == 0
         prep = db.query(Task).filter(Task.title.like("Getting ready for%")).one()
@@ -232,8 +274,9 @@ class TestCreateTask:
         assert prep.scheduled_at == datetime(2099, 6, 1, 9, 30)
 
     def test_creating_an_appointment_does_not_duplicate_other_appointments_tasks(self, client, db):
-        create_task(client, {**APPOINTMENT_PAYLOAD, "prep_duration": 30})
-        create_task(client, {**APPOINTMENT_PAYLOAD, "title": "Dentist", "prep_duration": 30})
+        away = {"at_home": False, "travel_minutes": 30}
+        create_task(client, {**APPOINTMENT_PAYLOAD, "prep_duration": 30, **away})
+        create_task(client, {**APPOINTMENT_PAYLOAD, "title": "Dentist", "prep_duration": 30, **away})
 
         assert db.query(Task).filter(Task.title == "Travel to: Doctor").count() == 1
         assert db.query(Task).filter(Task.title == "Getting ready for: Doctor").count() == 1
@@ -245,6 +288,16 @@ class TestCreateTask:
         create_task(client, DEADLINE_PAYLOAD)
 
         assert db.query(Task).filter(Task.title.like("Travel to:%")).count() == 0
+
+    def test_preset_stores_travel_minutes(self, client, db):
+        resp = client.post("/presets/", json={
+            "name": "Work", "type": "appointment", "title": "Work",
+            "prep_duration": 30, "travel_minutes": 30,
+        })
+        assert resp.status_code == 200
+        assert resp.json()["travel_minutes"] == 30
+        listed = client.get("/presets/").json()
+        assert listed[0]["travel_minutes"] == 30
 
     def test_create_task_missing_required_field_returns_422(self, client, db):
         resp = client.post("/tasks/", json={"type": "errand"})  # missing title, importance
@@ -3120,3 +3173,43 @@ class TestPrepTaskGeneration:
         prep = self._prep_for(db, data["id"])
         assert prep is not None
         assert prep.status == "pending"
+
+
+class TestWorkPresetTravelMigration:
+    """Ross (15 Dec 2026): work shifts keep their 30-minute travel task."""
+
+    def test_migration_gives_work_preset_30_travel_minutes(self, db):
+        db.add(TaskPreset(name="Work", type="appointment", title="Work", prep_duration=30))
+        db.add(TaskPreset(name="Gym", type="appointment", title="Gym"))
+        db.commit()
+
+        run_migrations(db.get_bind())
+        db.expire_all()
+
+        assert db.query(TaskPreset).filter_by(name="Work").one().travel_minutes == 30
+        assert db.query(TaskPreset).filter_by(name="Gym").one().travel_minutes is None
+
+    def test_migration_keeps_a_changed_work_travel_time(self, db):
+        db.add(TaskPreset(name="Work", type="appointment", title="Work", travel_minutes=20))
+        db.commit()
+
+        run_migrations(db.get_bind())
+        db.expire_all()
+
+        assert db.query(TaskPreset).filter_by(name="Work").one().travel_minutes == 20
+
+
+class TestTravelQuestionInForms:
+    """Only the add-task form asks about travel: travel tasks are made at creation."""
+
+    def test_add_form_asks_at_home_and_travel_minutes(self, client, db):
+        html = client.get("/tasks/new").text
+        assert "At home?" in html
+        assert 'id="travel_minutes"' in html
+        assert "payload.at_home" in html
+
+    def test_edit_form_does_not_ask_about_travel(self, client, db):
+        data = create_task(client, APPOINTMENT_PAYLOAD)
+        html = client.get(f"/tasks/{data['id']}/edit").text
+        assert "Getting Ready Time" in html
+        assert "At home?" not in html

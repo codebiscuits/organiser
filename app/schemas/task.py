@@ -1,6 +1,6 @@
 from datetime import datetime, time
 from enum import Enum
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class TaskType(str, Enum):
@@ -63,6 +63,19 @@ class TaskCreate(BaseModel):
     allowed_days: str | None = None
     tag_ids: list[int] = []
     notification_offsets: list[int] = Field(default_factory=list)
+    # Appointments only (Ross, 15 Dec 2026): is it at home, and if not, how
+    # many minutes does the travel take? Only an away appointment gets a
+    # travel task. Neither field given means no travel task.
+    at_home: bool | None = None
+    travel_minutes: int | None = Field(default=None, ge=0)
+
+    @model_validator(mode="after")
+    def _away_needs_travel_minutes(self):
+        if self.at_home is False and not self.travel_minutes:
+            raise ValueError(
+                "travel_minutes (more than 0) is required when at_home is false"
+            )
+        return self
 
     @field_validator("notification_offsets")
     @classmethod
@@ -161,6 +174,7 @@ class TaskPresetCreate(BaseModel):
     deadline_at: datetime | None = None
     scheduled_at: datetime | None = None
     prep_duration: int | None = None
+    travel_minutes: int | None = Field(default=None, ge=0)
     scheduled_time: time | None = None
     location: str | None = None
     interval_type: str | None = None
@@ -184,6 +198,7 @@ class TaskPresetResponse(BaseModel):
     deadline_at: datetime | None
     scheduled_at: datetime | None
     prep_duration: int | None
+    travel_minutes: int | None = None
     scheduled_time: time | None
     location: str | None
     interval_type: str | None

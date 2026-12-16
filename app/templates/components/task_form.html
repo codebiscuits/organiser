@@ -24,6 +24,8 @@
         planning_window_days: null,
         scheduled_at: null,
         prep_duration: null,
+        at_home: '',
+        travel_minutes: null,
         scheduled_time: null,
         location: '',
         recurrence: {
@@ -50,6 +52,8 @@
         this.form.deadline_at = p.deadline_at;
         this.form.scheduled_at = p.scheduled_at;
         this.form.prep_duration = p.prep_duration;
+        this.form.at_home = (p.type === 'appointment' && p.travel_minutes) ? 'no' : '';
+        this.form.travel_minutes = p.travel_minutes || null;
         this.form.scheduled_time = p.scheduled_time;
         this.form.location = p.location || '';
         this.form.recurrence.interval_type = p.interval_type || 'daily';
@@ -72,6 +76,8 @@
             urgency: this.form.urgency,
             allow_afternoon: this.form.allow_afternoon,
             prep_duration: this.form.prep_duration,
+            travel_minutes: (this.form.type === 'appointment' && this.form.at_home === 'no')
+                ? this.form.travel_minutes : null,
             scheduled_time: this.form.scheduled_time || null,
             location: this.form.location || null,
             interval_type: this.form.type === 'variable_recurring' ? 'daily' : (this.form.recurrence.interval_type || null),
@@ -134,6 +140,10 @@
             payload.scheduled_at = this.form.scheduled_at;
             payload.prep_duration = this.form.prep_duration;
             payload.location = this.form.location || null;
+            payload.at_home = this.form.at_home === 'yes';
+            if (this.form.at_home === 'no') {
+                payload.travel_minutes = this.form.travel_minutes;
+            }
         }
         if (['appointment', 'deadline'].includes(this.form.type)) {
             payload.notification_offsets = this.notificationRows.map(notificationRowToOffset);
@@ -222,6 +232,7 @@
             </div>
 
             {% set useFormNames = false %}
+            {% set askTravel = true %}
             {% include "components/_task_form_fields.html" %}
 
             <!-- Save as Preset -->

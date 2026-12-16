@@ -743,12 +743,22 @@ async def get_task(task_id: str, db: Session = Depends(get_db)):
     return task
 
 
-TRAVEL_DURATION_MINUTES = 30
-
-
 def _is_home_location(location: str | None) -> bool:
     """An appointment at Home needs no travel task."""
     return (location or "").strip().lower() == "home"
+
+
+def _travel_minutes_for(task_data: TaskCreate) -> int:
+    """
+    Minutes of travel before an appointment; 0 means no travel task.
+
+    Ross (15 Dec 2026): only an appointment away from home gets a travel
+    task, and he gives its length. Before this, every appointment got a
+    fixed 30 minutes, so an at-home packing task got one too.
+    """
+    if task_data.at_home or _is_home_location(task_data.location):
+        return 0
+    return task_data.travel_minutes or 0
 
 
 @router.post("/", response_model=TaskResponse)
@@ -794,11 +804,9 @@ async def create_task(task_data: TaskCreate, db: Session = Depends(get_db)):
 
     if task_data.type == "appointment" and task_data.scheduled_at:
         # Order before an appointment: getting ready, then travel, then the
-        # appointment. Ross (18 Nov 2026): every appointment gets a 30-minute
-        # travel task, except one whose location is Home.
-        travel_minutes = 0
-        if not _is_home_location(task_data.location):
-            travel_minutes = TRAVEL_DURATION_MINUTES
+        # appointment. Only an away appointment gets a travel task.
+        travel_minutes = _travel_minutes_for(task_data)
+        if travel_minutes:
             db.add(Task(
                 type="appointment",
                 title=f"Travel to: {task_data.title}",

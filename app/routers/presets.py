@@ -27,6 +27,7 @@ async def create_preset(data: TaskPresetCreate, db: Session = Depends(get_db)):
         deadline_at=data.deadline_at,
         scheduled_at=data.scheduled_at,
         prep_duration=data.prep_duration,
+        travel_minutes=data.travel_minutes,
         scheduled_time=data.scheduled_time,
         location=data.location,
         interval_type=data.interval_type,

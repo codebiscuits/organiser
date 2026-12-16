@@ -84,11 +84,31 @@ Optional:
         </div>
         
         <div class="form-group">
-            <label for="prep_duration">Prep/Travel Time (minutes)</label>
+            <label for="prep_duration">Getting Ready Time (minutes)</label>
             <input type="number" id="prep_duration" x-model.number="form.prep_duration" 
                    {% if useFormNames %}name="prep_duration"{% endif %} min="0" placeholder="e.g., 15">
-            <span class="form-hint">A prep task will be auto-generated before the appointment</span>
+            <span class="form-hint">A getting-ready task will be auto-generated before the appointment</span>
         </div>
+        {% if askTravel %}
+        <!-- Ross (15 Dec 2026): ask whether the appointment is at home, and if
+             not, how long the travel takes. Only the add-task form asks:
+             travel tasks are made when an appointment is created. -->
+        <div class="form-group">
+            <label>At home?</label>
+            <div class="radio-row">
+                <label><input type="radio" name="at_home" value="yes" x-model="form.at_home" required> Yes</label>
+                <label><input type="radio" name="at_home" value="no" x-model="form.at_home" required> No</label>
+            </div>
+        </div>
+        <template x-if="form.at_home === 'no'">
+            <div class="form-group">
+                <label for="travel_minutes">Travel Time (minutes)</label>
+                <input type="number" id="travel_minutes" x-model.number="form.travel_minutes"
+                       min="1" required placeholder="e.g., 20">
+                <span class="form-hint">A travel task will be added between getting ready and the appointment</span>
+            </div>
+        </template>
+        {% endif %}
         
         <div class="form-group">
             <label for="location">Location (optional)</label>
