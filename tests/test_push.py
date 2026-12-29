@@ -46,6 +46,14 @@ class TestSendPush:
             result = push_service.send_push(_sub(), "Title", "Body")
         assert result == "ok"
 
+    def test_sent_as_urgent_and_kept_for_an_hour(self, monkeypatch):
+        """A sleeping phone must still get the reminder."""
+        monkeypatch.setattr(push_service.settings, "vapid_private_key", "key")
+        with patch.object(push_service, "webpush", return_value=None) as webpush:
+            push_service.send_push(_sub(), "Title", "Body")
+        assert webpush.call_args.kwargs["headers"] == {"Urgency": "high"}
+        assert webpush.call_args.kwargs["ttl"] == 3600
+
     def test_gone_on_410(self, monkeypatch):
         monkeypatch.setattr(push_service.settings, "vapid_private_key", "key")
         with patch.object(

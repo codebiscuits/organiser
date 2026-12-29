@@ -7,6 +7,12 @@ from app.config import settings
 
 logger = logging.getLogger(__name__)
 
+# How long the push service keeps trying if the phone cannot be reached.
+# It was 300, which discarded reminders whenever the phone was asleep or
+# offline for more than five minutes. High urgency (see send_push) asks
+# Android to deliver at once instead of holding the message until it wakes.
+PUSH_TTL_SECONDS = 3600
+
 
 def send_push(subscription, title: str, body: str, url: str = "/") -> str:
     """
@@ -31,7 +37,8 @@ def send_push(subscription, title: str, body: str, url: str = "/") -> str:
             data=json.dumps({"title": title, "body": body, "url": url}),
             vapid_private_key=settings.vapid_private_key,
             vapid_claims={"sub": settings.vapid_subject},
-            ttl=300,
+            ttl=PUSH_TTL_SECONDS,
+            headers={"Urgency": "high"},
         )
         return "ok"
     except WebPushException as e:
