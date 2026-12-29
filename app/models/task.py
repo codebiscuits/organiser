@@ -38,6 +38,9 @@ class Task(Base):
     # may be hard-deleted while a completed child's history row survives.
     generated_from_task_id = Column(String)
     push_notified_at = Column(DateTime)
+    # True: the reminders Ross added to this task ring until dismissed.
+    # The automatic appointment reminder always stays quiet.
+    ring = Column(Boolean, nullable=False, default=False, server_default="0")
     created_at = Column(DateTime, server_default=func.now())
     updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
 

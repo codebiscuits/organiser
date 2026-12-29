@@ -18,6 +18,7 @@
         importance: {{ task.importance if task.importance is not none else 2 }},
         urgency: {{ task.urgency if task.urgency is not none else 2 }},
         allow_afternoon: {{ 'true' if task.allow_afternoon else 'false' }},
+        ring: {{ 'true' if task.ring else 'false' }},
         deadline_at: {{ (task.deadline_at.strftime('%Y-%m-%dT%H:%M') if task.deadline_at else none) | tojson | forceescape }},
         planning_window_days: {{ task.planning_window_days if task.planning_window_days is not none else 'null' }},
         scheduled_at: {{ (task.scheduled_at.strftime('%Y-%m-%dT%H:%M') if task.scheduled_at else none) | tojson | forceescape }},
@@ -70,6 +71,7 @@
         }
         if (['appointment', 'deadline'].includes(this.form.type)) {
             payload.notification_offsets = this.notificationRows.map(notificationRowToOffset);
+            payload.ring = this.form.ring;
         }
         if (['deadline', 'errand'].includes(this.form.type)) {
             payload.planning_window_days = this.form.planning_window_days;

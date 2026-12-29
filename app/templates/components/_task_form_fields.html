@@ -175,6 +175,15 @@ Optional:
               x-text="form.type === 'deadline'
                   ? 'Get a push reminder at the deadline, or a set time before it. Add as many as you like.'
                   : 'Get a push reminder at the scheduled time, or a set time before it. Add as many as you like.'"></span>
+        <div class="checkbox-group">
+            <label>
+                <input type="checkbox" x-model="form.ring" @change="if (form.ring && notificationRows.length === 0) notificationRows.push({ mode: 'before', amount: 5, unit: 'minutes' })">
+                Ring until dismissed
+            </label>
+        </div>
+        <span class="form-hint" x-show="form.ring" x-text="form.type === 'appointment' && form.at_home === 'no'
+                  ? 'Rings 5 minutes before you need to leave. The appointment\'s own reminders stay quiet.'
+                  : 'The reminders above ring loudly until you dismiss them.'"></span>
     </div>
 </template>
 {% endif %}

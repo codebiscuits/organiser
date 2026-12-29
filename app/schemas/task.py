@@ -63,6 +63,7 @@ class TaskCreate(BaseModel):
     allowed_days: str | None = None
     tag_ids: list[int] = []
     notification_offsets: list[int] = Field(default_factory=list)
+    ring: bool = False  # reminders ring until dismissed (appointments and deadlines)
     # Appointments only (Ross, 15 Dec 2026): is it at home, and if not, how
     # many minutes does the travel take? Only an away appointment gets a
     # travel task. Neither field given means no travel task.
@@ -105,6 +106,7 @@ class TaskUpdate(BaseModel):
     allowed_days: str | None = None
     tag_ids: list[int] | None = None
     notification_offsets: list[int] | None = None  # None = leave unchanged, [] = remove all
+    ring: bool | None = None  # None = leave unchanged
 
     @field_validator("notification_offsets")
     @classmethod
@@ -136,6 +138,7 @@ class TaskResponse(BaseModel):
     allowed_days: str | None = None
     generated_from_task_id: str | None = None
     notification_offsets: list[int] = []
+    ring: bool = False
     default_days_until_next: int | None = None
     created_at: datetime
     updated_at: datetime

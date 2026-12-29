@@ -20,6 +20,7 @@
         importance: 2,
         urgency: 2,
         allow_afternoon: false,
+        ring: false,
         deadline_at: null,
         planning_window_days: null,
         scheduled_at: null,
@@ -147,6 +148,7 @@
         }
         if (['appointment', 'deadline'].includes(this.form.type)) {
             payload.notification_offsets = this.notificationRows.map(notificationRowToOffset);
+            payload.ring = this.form.ring;
         }
         if (['deadline', 'errand'].includes(this.form.type)) {
             payload.planning_window_days = this.form.planning_window_days;

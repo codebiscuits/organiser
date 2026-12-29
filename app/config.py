@@ -46,6 +46,14 @@ class Settings(BaseSettings):
     vapid_subject: str = "mailto:admin@example.com"
     notification_lead_minutes: int = 30
 
+    # Reminders that ring until dismissed (Task.ring) go through ntfy, a
+    # native Android app, because Web Push can only play one short sound.
+    # The full topic URL of our own ntfy server. Empty: ringing is off and
+    # those reminders arrive as ordinary quiet notifications.
+    ring_url: str = ""
+    # Lead time used when a task is set to ring but has no reminder of its own.
+    ring_default_offset: int = 5
+
     class Config:
         env_file = ".env"
 

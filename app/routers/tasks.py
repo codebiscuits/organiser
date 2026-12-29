@@ -56,6 +56,18 @@ def _sync_task_notifications(db: Session, task: Task, offsets: list[int]) -> Non
         db.add(TaskNotification(task_id=task.id, offset_minutes=offset, sent_at=sent_at))
 
 
+def _with_ring_default(ring: bool, offsets: list[int]) -> list[int]:
+    """
+    A task set to ring always has at least one reminder.
+
+    Only the reminders on the task ring, so a ticked box with no reminder
+    would otherwise stay silent, which is the failure ringing exists to stop.
+    """
+    if ring and not offsets:
+        return [settings.ring_default_offset]
+    return offsets
+
+
 def apply_errand_auto_deadline(task: Task) -> None:
     """
     Theme A component A4: every errand is time-bound — nothing floats forever.
@@ -788,6 +800,14 @@ async def create_task(task_data: TaskCreate, db: Session = Depends(get_db)):
         allowed_days=task_data.allowed_days,
         status="pending",
     )
+    # An away appointment rings before Ross has to leave, not when he is
+    # already there, so its travel task takes the ring instead.
+    travel_minutes = (
+        _travel_minutes_for(task_data)
+        if task_data.type == "appointment" and task_data.scheduled_at else 0
+    )
+    can_ring = task_data.ring and task.type in ("appointment", "deadline")
+    task.ring = can_ring and not travel_minutes
     apply_errand_auto_deadline(task)
     db.add(task)
     db.flush()
@@ -799,15 +819,15 @@ async def create_task(task_data: TaskCreate, db: Session = Depends(get_db)):
     for tag_id in task_data.tag_ids:
         db.add(TaskTag(task_id=task.id, tag_id=tag_id))
 
-    if task_data.notification_offsets:
-        _sync_task_notifications(db, task, task_data.notification_offsets)
+    offsets = _with_ring_default(task.ring, task_data.notification_offsets)
+    if offsets:
+        _sync_task_notifications(db, task, offsets)
 
     if task_data.type == "appointment" and task_data.scheduled_at:
         # Order before an appointment: getting ready, then travel, then the
         # appointment. Only an away appointment gets a travel task.
-        travel_minutes = _travel_minutes_for(task_data)
         if travel_minutes:
-            db.add(Task(
+            travel_task = Task(
                 type="appointment",
                 title=f"Travel to: {task_data.title}",
                 estimated_duration=travel_minutes,
@@ -815,7 +835,12 @@ async def create_task(task_data: TaskCreate, db: Session = Depends(get_db)):
                 urgency=3,
                 scheduled_at=task_data.scheduled_at - timedelta(minutes=travel_minutes),
                 status="pending",
-            ))
+                ring=can_ring,
+            )
+            db.add(travel_task)
+            if can_ring:
+                db.flush()
+                _sync_task_notifications(db, travel_task, _with_ring_default(True, []))
         if task_data.prep_duration:
             prep_task = Task(
                 type="appointment",
@@ -1436,6 +1461,10 @@ def _replace_task_for_type_change(db: Session, old_task: Task, task_data: TaskUp
         snooze_until=old_task.snooze_until,
         deferred_count=old_task.deferred_count,
         manual_scheduled_time=old_task.manual_scheduled_time,
+        ring=(
+            new_type in ("appointment", "deadline")
+            and bool(task_data.ring if task_data.ring is not None else old_task.ring)
+        ),
     )
     apply_errand_auto_deadline(new_task)
     db.add(new_task)
@@ -1448,8 +1477,9 @@ def _replace_task_for_type_change(db: Session, old_task: Task, task_data: TaskUp
     for tag_id in tag_ids:
         db.add(TaskTag(task_id=new_task.id, tag_id=tag_id))
 
-    if new_type in ("appointment", "deadline") and task_data.notification_offsets:
-        _sync_task_notifications(db, new_task, task_data.notification_offsets)
+    offsets = _with_ring_default(new_task.ring, task_data.notification_offsets or [])
+    if new_type in ("appointment", "deadline") and offsets:
+        _sync_task_notifications(db, new_task, offsets)
 
     # The old task is fully superseded by new_task above — remove it and
     # everything keyed to its id.
@@ -1486,6 +1516,7 @@ async def update_task(task_id: str, task_data: TaskUpdate, response: Response, d
 
     task_snap = json.dumps(task_to_dict(task))
     task_title = task.title
+    anchor_before = task.notification_anchor
 
     if task_data.title is not None:
         task.title = task_data.title
@@ -1523,8 +1554,16 @@ async def update_task(task_id: str, task_data: TaskUpdate, response: Response, d
         db.query(TaskTag).filter(TaskTag.task_id == task_id).delete()
         for tag_id in task_data.tag_ids:
             db.add(TaskTag(task_id=task_id, tag_id=tag_id))
-    if task_data.notification_offsets is not None:
-        _sync_task_notifications(db, task, task_data.notification_offsets)
+    if task_data.ring is not None:
+        task.ring = task_data.ring and task.type in ("appointment", "deadline")
+    # Rebuild the reminders when they change, and also when the task moves:
+    # one that already fired must fire again at the new time.
+    moved = task.notification_anchor != anchor_before
+    offsets = task_data.notification_offsets
+    if offsets is None and (moved or (task.ring and not task.notifications)):
+        offsets = task.notification_offsets
+    if offsets is not None:
+        _sync_task_notifications(db, task, _with_ring_default(task.ring, offsets))
 
     if task_data.recurrence:
         existing_recurrence = db.query(Recurrence).filter(Recurrence.task_id == task_id).first()

@@ -56,6 +56,7 @@ def run_migrations(eng):
            WHERE type = 'errand' AND deadline_at IS NULL""",
         "ALTER TABLE tasks ADD COLUMN generated_from_task_id VARCHAR",
         "ALTER TABLE task_presets ADD COLUMN travel_minutes INTEGER",
+        "ALTER TABLE tasks ADD COLUMN ring BOOLEAN NOT NULL DEFAULT 0",
         # Ross (15 Dec 2026): work shifts keep their 30-minute travel task
         # after travel became an answer per appointment. The Work preset
         # carries it. Runs on every startup but only fills an empty value.

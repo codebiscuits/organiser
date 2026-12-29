@@ -29,6 +29,7 @@ def task_to_dict(task) -> dict:
         "preset_id": task.preset_id,
         "allowed_days": task.allowed_days,
         "generated_from_task_id": task.generated_from_task_id,
+        "ring": bool(task.ring),
     }
 
 
@@ -78,6 +79,7 @@ def task_from_dict(snap: dict) -> Task:
         allowed_days=snap["allowed_days"],
         # .get(): snapshots logged before the generated_from_task_id column
         generated_from_task_id=snap.get("generated_from_task_id"),
+        ring=bool(snap.get("ring", False)),
     )
 
 
@@ -103,3 +105,4 @@ def apply_task_dict(task, snap: dict):
     task.preset_id = snap["preset_id"]
     task.allowed_days = snap["allowed_days"]
     task.generated_from_task_id = snap.get("generated_from_task_id")
+    task.ring = bool(snap.get("ring", False))

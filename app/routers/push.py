@@ -8,6 +8,7 @@ from app.config import settings
 from app.database import get_db
 from app.models.push_subscription import PushSubscription
 from app.services.push import send_push
+from app.services.ring import send_ring
 
 router = APIRouter()
 
@@ -75,3 +76,13 @@ def test_push(db: Session = Depends(get_db)):
     db.commit()
 
     return {"results": results}
+
+
+@router.post("/test-ring")
+def test_ring():
+    """Ring the phone once, to check the ntfy route on its own."""
+    if not settings.ring_url:
+        raise HTTPException(status_code=503, detail="Ringing reminders not configured")
+    if not send_ring("Life Organiser", "Ring test. Dismiss it to stop the sound."):
+        raise HTTPException(status_code=502, detail="The ntfy server did not accept the message")
+    return {"result": "ok"}

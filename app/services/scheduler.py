@@ -7,6 +7,7 @@ from sqlalchemy import and_, or_
 from app.config import settings
 from app.database import SessionLocal
 from app.services.push import send_push
+from app.services.ring import send_ring
 
 logger = logging.getLogger(__name__)
 
@@ -113,13 +114,16 @@ def _check_task_notifications(db):
     deadline (see Task.notification_anchor). Before 2026-09-16 this only ever
     read scheduled_at, so deadlines could never notify: 14 of Ross's 20 dated
     pending tasks were silently excluded.
+
+    A task with ring set also rings through ntfy. The ordinary notification
+    still goes out, so a reminder gets through if either route is down.
     """
     from app.models.task import Task
     from app.models.task_notification import TaskNotification
     from app.models.push_subscription import PushSubscription
 
     subscriptions = db.query(PushSubscription).all()
-    if not subscriptions:
+    if not subscriptions and not settings.ring_url:
         return
 
     now = datetime.now()
@@ -156,6 +160,11 @@ def _check_task_notifications(db):
                 body += f" — {task.location}"
 
             sent = _send_to_all(db, subscriptions, task.title, body)
+            if task.ring:
+                # ntfy delivers late if the phone was out of reach, when
+                # "In 5 minutes" is wrong, so give the clock time too.
+                rang = send_ring(task.title, f"{anchor:%H:%M}. {body}")
+                sent = rang or sent
             if sent:
                 notification.sent_at = now
                 logger.info(

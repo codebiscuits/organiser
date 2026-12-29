@@ -51,6 +51,7 @@ FastAPI app
 | `app/routers/admin.py` | Full CRUD for tasks, exercises, muscle groups, history |
 | `app/models/task_notification.py` | `TaskNotification` — per-task push notification offsets |
 | `app/services/push.py` | `send_push` — pywebpush wrapper, returns `"ok"/"gone"/"failed"` |
+| `app/services/ring.py` | `send_ring` — reminders that ring until dismissed, via our own ntfy server (`RING_URL`) |
 | `app/services/scheduler.py` | 1-min APScheduler job: appointment reminders + per-task notifications |
 | `app/routers/push.py` | `/push/*` — subscribe, unsubscribe, public-key, test |
 | `app/static/sw.js` | Service worker: push display, notification click, `pushsubscriptionchange` re-subscribe (no asset caching — deliberately stripped) |
@@ -195,6 +196,8 @@ User-configured per-task push notifications, stored as offsets so rescheduling a
 ```
 id, task_id (FK tasks, cascade), offset_minutes (0 = at scheduled time, N = N min before), sent_at (null until fired)
 ```
+
+`tasks.ring` (BOOLEAN) makes that task's reminders ring until dismissed. The ordinary push is still sent as well. A ringing task with no reminder gets one 5 minutes before (`RING_DEFAULT_OFFSET`). For an appointment away from home, the ring goes on its travel task instead. The automatic 30-minute appointment reminder never rings.
 
 ### task_presets
 
